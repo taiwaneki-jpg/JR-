@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>JR 沖繩線上訂票 - V24</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;500;900&family=Noto+Sans+TC:wght@300;500;900&display=swap');
+        
+        :root {
+            --jr-orange: #F39800;
+            --thsr-orange: #F15A22;
+            --bg-black: #050505;
+        }
+
+        body {
+            background-color: var(--bg-black);
+            color: #fff;
+            font-family: 'Inter', 'Noto Sans TC', sans-serif;
+            margin: 0;
+            -webkit-tap-highlight-color: transparent;
+            overflow-x: hidden;
+        }
+
+        /* 封面動畫 */
+        #cover {
+            position: fixed; inset: 0; background: var(--bg-black); z-index: 10000;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            transition: opacity 1s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .cover-line {
+            width: 1px; height: 160px; 
+            background: linear-gradient(to bottom, transparent, var(--jr-orange), transparent);
+            margin-bottom: 2rem; animation: pulseLine 2s infinite ease-in-out;
+        }
+        @keyframes pulseLine { 0%, 100% { transform: scaleY(0.6); opacity: 0.1; } 50% { transform: scaleY(1.4); opacity: 1; } }
+
+        .page-step { display: none; width: 100%; max-width: 480px; margin: 0 auto; padding: 1.5rem; padding-bottom: 100px; }
+        .page-active { display: block; animation: pageSlideUp 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+        @keyframes pageSlideUp { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: translateY(0); } }
+
+        select, input {
+            background: #111 !important; border: 1px solid #222 !important;
+            color: white !important; padding: 1rem !important; border-radius: 18px !important;
+            width: 100%; outline: none; transition: all 0.3s ease; font-size: 16px;
+            box-sizing: border-box; display: block;
+        }
+        input[type="date"] {
+            -webkit-appearance: none;
+            min-height: 3.5rem;
+        }
+        input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(1); }
+        select:focus, input:focus { border-color: var(--jr-orange) !important; box-shadow: 0 0 15px rgba(243, 152, 0, 0.2); }
+
+        .btn-primary {
+            background: var(--jr-orange); color: #000; font-weight: 900;
+            padding: 1.25rem; border-radius: 20px; transition: all 0.3s;
+            display: flex; justify-content: center; align-items: center; gap: 8px;
+        }
+        .btn-primary:disabled { background: #1a1a1a; color: #444; opacity: 0.7; }
+        .btn-primary:active { transform: scale(0.96); }
+
+        /* 車票視覺優化 */
+        .thsr-ticket { 
+            background: #fff; color: #333; border-radius: 24px; 
+            overflow: hidden; box-shadow: 0 40px 60px rgba(0,0,0,0.6); 
+            position: relative; width: 100%; min-height: 440px;
+            display: flex; flex-direction: column;
+        }
+        .thsr-header { height: 16px; background: linear-gradient(to bottom, var(--thsr-orange) 60%, #ddd 60% 85%, #bbb 85%); margin-top: 24px; flex-shrink: 0; }
+        .thsr-content { padding: 1.8rem; padding-top: 2rem; flex-grow: 1; display: flex; flex-direction: column; }
+
+        /* 座位系統 */
+        .seat {
+            width: 36px; height: 36px; border-radius: 8px; border: 1px solid #222;
+            font-size: 10px; display: flex; align-items: center; justify-content: center;
+            background: #0d0d0d; color: #555; transition: 0.2s; font-weight: 700;
+        }
+        .seat.selected { background: var(--jr-orange); color: #000; border-color: var(--jr-orange); font-weight: 900; }
+        .seat.occupied { background: #1a1a1a; color: #222; border: none; cursor: not-allowed; }
+
+        .car-tab {
+            padding: 8px 16px; border-radius: 12px; border: 1px solid #222; color: #555; font-weight: 900; font-size: 12px; transition: 0.3s;
+            flex-shrink: 0;
+        }
+        .car-tab.active { background: #222; color: var(--jr-orange); border-color: var(--jr-orange); }
+        .car-tab.green-mark { border-style: dashed; border-color: #00ff0044; }
+
+        #toast {
+            position: fixed; top: -100px; left: 50%; transform: translateX(-50%);
+            background: #fff; color: #000; padding: 1.2rem 2.5rem; border-radius: 50px;
+            font-weight: 900; box-shadow: 0 20px 40px rgba(0,0,0,0.5); transition: all 0.5s;
+            z-index: 20000;
+        }
+        #toast.show { top: 40px; }
+        
+        .lang-btn { font-size: 11px; border: 1px solid #222; padding: 6px 12px; border-radius: 10px; color: #555; font-weight: 900; }
+        .lang-btn.active { border-color: var(--jr-orange); color: var(--jr-orange); }
+
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+    </style>
+</head>
+<body>
+
+    <div id="toast"><span id="toast-text">購票成功！</span></div>
+
+    <!-- 自動消失封面 -->
+    <div id="cover">
+        <div class="cover-line"></div>
+        <div class="text-center">
+            <h1 class="text-4xl font-black tracking-tighter mb-2">JR 沖繩</h1>
+            <p class="text-zinc-700 tracking-[0.5em] text-[10px] uppercase font-bold">Initializing System...</p>
+        </div>
+    </div>
+
+    <!-- 導覽列 -->
+    <header id="main-header" class="hidden p-6 flex justify-between items-center sticky top-0 bg-black/80 backdrop-blur-xl z-50 border-b border-white/5">
+        <div id="app-title-nav" class="font-black text-xl tracking-tighter text-orange-500">JR OKINAWA</div>
+        <div class="flex gap-2">
+            <button onclick="setLang('zh')" class="lang-btn" id="btn-zh">中</button>
+            <button onclick="setLang('en')" class="lang-btn" id="btn-en">EN</button>
+            <button onclick="setLang('jp')" class="lang-btn" id="btn-jp">日</button>
+        </div>
+    </header>
+
+    <main>
+        <!-- STEP 1: 語言選擇 -->
+        <div id="step-lang" class="page-step">
+            <div class="mt-20 space-y-4">
+                <button onclick="setLang('zh')" class="w-full py-8 bg-[#0d0d0d] border border-zinc-900 rounded-[32px] font-black text-xl hover:border-orange-500 transition">繁體中文</button>
+                <button onclick="setLang('en')" class="w-full py-8 bg-[#0d0d0d] border border-zinc-900 rounded-[32px] font-black text-xl hover:border-orange-500 transition">ENGLISH</button>
+                <button onclick="setLang('jp')" class="w-full py-8 bg-[#0d0d0d] border border-zinc-900 rounded-[32px] font-black text-xl hover:border-orange-500 transition">日本語</button>
+            </div>
+        </div>
+
+        <!-- STEP 2: 訂票首頁 -->
+        <div id="step-booking" class="page-step">
+            <div class="space-y-6">
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="space-y-2"><label id="lbl-from" class="text-[10px] text-zinc-600 font-black tracking-widest uppercase ml-1">FROM</label><select id="from" onchange="validateBooking()"></select></div>
+                    <div class="space-y-2"><label id="lbl-to" class="text-[10px] text-zinc-600 font-black tracking-widest uppercase ml-1">TO</label><select id="to" onchange="validateBooking()"></select></div>
+                </div>
+
+                <div class="space-y-2">
+                    <label id="lbl-date" class="text-[10px] text-zinc-600 font-black tracking-widest uppercase ml-1">DATE</label>
+                    <input type="date" id="travel-date" onchange="validateBooking()">
+                </div>
+                
+                <div class="p-8 bg-[#0d0d0d] rounded-[36px] border border-zinc-900 space-y-8">
+                    <div class="flex justify-between items-center"><label id="lbl-pax" class="text-[11px] text-zinc-500 font-black tracking-widest">PASSENGERS</label><span id="lbl-limit" class="text-[9px] bg-orange-950/30 text-orange-500 px-4 py-1.5 rounded-full font-black">限 5 人</span></div>
+                    <div class="flex items-center justify-between"><span id="lbl-adult" class="font-bold text-lg text-zinc-300">全票</span><div class="flex items-center gap-6"><button onclick="adjQty('adult', -1)" class="w-10 h-10 rounded-full border border-zinc-800 text-zinc-500 text-xl flex items-center justify-center">－</button><span id="qty-adult" class="w-6 text-center font-black text-2xl">0</span><button onclick="adjQty('adult', 1)" class="w-10 h-10 rounded-full border border-zinc-800 text-zinc-500 text-xl flex items-center justify-center">＋</button></div></div>
+                    <div class="flex items-center justify-between"><span id="lbl-child" class="font-bold text-lg text-zinc-300">優待票</span><div class="flex items-center gap-6"><button onclick="adjQty('child', -1)" class="w-10 h-10 rounded-full border border-zinc-800 text-zinc-500 text-xl flex items-center justify-center">－</button><span id="qty-child" class="w-6 text-center font-black text-2xl">0</span><button onclick="adjQty('child', 1)" class="w-10 h-10 rounded-full border border-zinc-800 text-zinc-500 text-xl flex items-center justify-center">＋</button></div></div>
+                </div>
+
+                <div class="space-y-2"><label id="lbl-class" class="text-[10px] text-zinc-600 font-black tracking-widest uppercase ml-1">CLASS</label><select id="class" onchange="validateBooking()">
+                    <option id="opt-std" value="1">標準車 Standard</option>
+                    <option id="opt-grn" value="1.6">商務車 Green Car</option>
+                </select></div>
+                
+                <div id="error-msg" class="text-orange-600 text-[11px] text-center font-black min-h-[1.5rem] italic"></div>
+                <button id="search-btn" disabled onclick="searchTrains()" class="btn-primary w-full shadow-2xl shadow-orange-500/10">搜尋可用班次</button>
+            </div>
+        </div>
+
+        <!-- STEP 3: 班次選擇 -->
+        <div id="step-trains" class="page-step">
+            <h2 id="lbl-trains-title" class="text-[11px] text-zinc-600 tracking-[0.5em] uppercase mb-8 font-black text-center">Available Trains</h2>
+            <div id="train-list" class="space-y-4"></div>
+        </div>
+
+        <!-- STEP 4: 座位選擇 -->
+        <div id="step-seats" class="page-step">
+            <div class="flex justify-between items-center mb-6"><h2 id="lbl-seat-assign" class="text-xs font-black tracking-widest uppercase">Select Seat</h2><span class="text-[10px] text-zinc-500 font-bold" id="seat-status-text"></span></div>
+            
+            <div class="flex gap-2 overflow-x-auto pb-4 mb-4 no-scrollbar" id="car-selector">
+                <!-- 1-8 節車廂 -->
+            </div>
+
+            <div id="seat-grid" class="grid gap-3 justify-center p-8 bg-[#0a0a0a] rounded-[36px] border border-zinc-900 shadow-inner"></div>
+            
+            <div class="mt-8 flex justify-between items-center bg-[#0d0d0d] p-8 rounded-[32px] border border-zinc-900">
+                <div><p id="lbl-pax-sel" class="text-[10px] text-zinc-600 font-black uppercase mb-1 tracking-widest">Pax Selected</p><p class="text-3xl font-black" id="sel-now">0</p></div>
+                <button id="confirm-seat" disabled onclick="toCheckout()" class="btn-primary px-12">確認</button>
+            </div>
+        </div>
+
+        <!-- STEP 5: 付款 -->
+        <div id="step-pay" class="page-step">
+            <div class="space-y-8">
+                <h2 id="lbl-pay-title" class="text-3xl font-black tracking-tighter">付款確認</h2>
+                <div class="p-8 bg-[#0d0d0d] rounded-[36px] space-y-6 border border-zinc-900">
+                    <div class="pb-6 border-b border-zinc-800">
+                        <p id="lbl-fake-warning" class="text-[13px] text-orange-500 font-black leading-relaxed mb-2">【本系統僅供娛樂與動畫演示使用】</p>
+                        <p id="lbl-no-record" class="text-[11px] text-zinc-500 font-medium leading-relaxed">您的資料不會被記錄，請隨便亂打內容即可繼續預訂。</p>
+                    </div>
+                    
+                    <div class="space-y-4">
+                        <div class="space-y-2">
+                            <label id="lbl-card-num" class="text-[10px] text-zinc-600 font-black uppercase ml-1">Credit Card Number</label>
+                            <input type="text" id="p-card" oninput="validatePay()">
+                        </div>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div class="space-y-2">
+                                <label id="lbl-birthday" class="text-[10px] text-zinc-600 font-black uppercase ml-1">Cardholder Birthday (MMDD)</label>
+                                <input type="text" id="p-birthday" oninput="validatePay()">
+                            </div>
+                            <div class="space-y-2">
+                                <label id="lbl-cvv" class="text-[10px] text-zinc-600 font-black uppercase ml-1">CVV</label>
+                                <input type="text" id="p-cvv" oninput="validatePay()">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="flex justify-between items-center px-4">
+                    <span id="lbl-p-total" class="font-black text-zinc-600 text-xs tracking-widest uppercase">Grand Total</span>
+                    <span class="text-4xl text-orange-500 font-black">¥ <span id="p-total"></span></span>
+                </div>
+                <button id="pay-btn" disabled onclick="toTicket()" class="btn-primary w-full py-5 text-lg">確定預訂</button>
+            </div>
+        </div>
+
+        <!-- STEP 6: 完成車票 (優化排版) -->
+        <div id="step-final" class="page-step">
+            <div class="thsr-ticket">
+                <div class="thsr-header"></div>
+                <div class="thsr-content">
+                    <!-- 上方資訊：日期、車次、票種 -->
+                    <div class="flex justify-between text-[11px] font-black text-zinc-400 mb-6 px-1">
+                        <span id="t-date-label"></span>
+                        <span id="t-train-no"></span>
+                        <span id="t-type-label"></span>
+                    </div>
+
+                    <!-- 起訖站資訊 -->
+                    <div class="flex justify-between items-center mb-10 mt-2">
+                        <div class="text-left w-[42%]">
+                            <p class="text-3xl font-black text-zinc-800 mb-1 leading-tight break-words" id="t-from"></p>
+                            <p class="text-[9px] font-black text-zinc-400 tracking-widest uppercase" id="t-from-en"></p>
+                        </div>
+                        <div class="flex-1 px-2 flex items-center justify-center opacity-30">
+                            <div class="h-[2px] bg-zinc-800 flex-1"></div>
+                            <div class="mx-2 text-xl font-black">→</div>
+                            <div class="h-[2px] bg-zinc-800 flex-1"></div>
+                        </div>
+                        <div class="text-right w-[42%]">
+                            <p class="text-3xl font-black text-zinc-800 mb-1 leading-tight break-words" id="t-to"></p>
+                            <p class="text-[9px] font-black text-zinc-400 tracking-widest uppercase" id="t-to-en"></p>
+                        </div>
+                    </div>
+
+                    <!-- 車廂與座位資訊 -->
+                    <div class="grid grid-cols-2 gap-8 mb-10 flex-grow">
+                        <div class="flex items-center gap-3">
+                            <p class="text-5xl font-black text-zinc-800 leading-none" id="t-car"></p>
+                            <div class="text-[9px] font-black text-zinc-400 leading-tight">車廂<br>CAR</div>
+                        </div>
+                        <div class="flex items-center gap-3 border-l border-zinc-100 pl-8">
+                            <p class="text-3xl font-black text-zinc-800 tracking-tighter leading-none" id="t-seat"></p>
+                            <div class="text-[9px] font-black text-zinc-400 leading-tight" id="t-class-label"></div>
+                        </div>
+                    </div>
+
+                    <!-- 底部價格與樣式 -->
+                    <div class="pt-8 border-t-2 border-dashed border-zinc-100 flex justify-between items-end">
+                        <div class="space-y-1 font-black">
+                            <p class="text-base text-zinc-800">¥ <span id="t-price-val"></span> 現金</p>
+                            <p id="t-pax-type" class="text-[10px] text-orange-600 uppercase"></p>
+                        </div>
+                        <div class="w-5 h-5 bg-zinc-800 rotate-45 mb-1"></div>
+                    </div>
+                </div>
+            </div>
+            <button onclick="resetToHome()" id="btn-finish" class="w-full mt-10 py-6 bg-white/5 border border-zinc-900 text-zinc-500 font-black rounded-[28px] hover:text-white transition">返回首頁</button>
+        </div>
+    </main>
+
+    <script>
+        const stations = [
+            {zh:"台北", en:"Taipei", jp:"台北"}, {zh:"南港", en:"Nangang", jp:"南港"}, {zh:"新宜蘭", en:"New Yilan", jp:"新宜蘭"}, 
+            {zh:"與那國", en:"Yonaguni", jp:"与那国"}, {zh:"西表", en:"Iriomote", jp:"西表"}, {zh:"石垣", en:"Ishigaki", jp:"石垣"}, 
+            {zh:"多良間", en:"Tarama", jp:"多良間"}, {zh:"宮古", en:"Miyako", jp:"宮古"}, {zh:"久米島", en:"Kumejima", jp:"久米島"}, 
+            {zh:"座間味", en:"Zamami", jp:"座間味"}, {zh:"那霸", en:"Naha", jp:"那覇"}, {zh:"沖繩", en:"Okinawa", jp:"沖縄"}, 
+            {zh:"名護", en:"Nago", jp:"名護"}, {zh:"國頭", en:"Kunigami", jp:"国頭"}, {zh:"與論", en:"Yoron", jp:"與論"}, 
+            {zh:"和泊", en:"Wadomari", jp:"和泊"}, {zh:"德之島", en:"Tokunoshima", jp:"德之島"}, {zh:"加計呂麻島", en:"Kakeroma", jp:"加計呂麻"}, 
+            {zh:"奄美", en:"Amami", jp:"奄美"}, {zh:"寶島", en:"Takarajima", jp:"寶島"}, {zh:"中之島", en:"Nakanoshima", jp:"中之島"}, 
+            {zh:"屋久島", en:"Yakushima", jp:"屋久島"}, {zh:"種子島", en:"Tanegashima", jp:"種子島"}, {zh:"屋久", en:"Yaku", jp:"屋久"}, 
+            {zh:"鹿屋", en:"Kanoya", jp:"鹿屋"}, {zh:"鹿兒島中央", en:"Kagoshima", jp:"鹿兒島中央"} 
+        ];
+
+        const trains = [
+            { id:'mz', name:{zh:"瑞穗號", en:"Mizuho", jp:"みずほ"}, fee:2500, color:'#F39800', stops: [0, 1, 5, 7, 10, 11, 12, 13, 18, 24, 25] },
+            { id:'sk', name:{zh:"櫻花號", en:"Sakura", jp:"さくら"}, fee:1200, color:'#FF8EB1', stops: [0, 1, 2, 5, 7, 10, 11, 12, 13, 16, 18, 21, 22, 24, 25] },
+            { id:'ts', name:{zh:"燕子號", en:"Tsubame", jp:"つばめ"}, fee:0, color:'#00A0E9', stops: Array.from({length: 26}, (_, i) => i) }
+        ];
+
+        const i18n = {
+            zh: { app: "JR OKINAWA", from: "啟程站", to: "到達站", date: "乘車日期", pax: "乘車人數", limit: "限 5 人", adult: "全票", child: "優待票", cls: "艙等", search: "搜尋可用班次", trains: "班次選擇", seat: "座席選擇", sel: "已選人數", pay: "付款確認", warn: "【本系統僅供娛樂與動畫演示使用】", norecord: "您的資料不會被記錄，請隨便亂打內容即可繼續預訂。", total: "總計金額", payBtn: "確定預訂", finish: "返回首頁", toast: "購票成功！", eTicket: "單程票", std: "標準廂", green: "商務廂", pAdult: "成人", pChild: "優待", errSame: "站點不可相同", errZero: "請選擇人數", dateErr: "請選擇日期", card:"信用卡號", birthday:"持卡人生日 (MMDD)", cvv:"安全碼", phCard: "隨便輸入 (範例: 123)", phBday: "範例: 0520", phCvv: "範例: 123" },
+            en: { app: "JR OKINAWA", from: "Departure", to: "Arrival", date: "Travel Date", pax: "Passengers", limit: "Max 5", adult: "Adult", child: "Child", cls: "Class", search: "Search Trains", trains: "Train Selection", seat: "Seat Assignment", sel: "Selected", pay: "Payment", warn: "FOR SIMULATION ONLY", norecord: "No data will be recorded. Feel free to type anything.", total: "Total Amount", payBtn: "Confirm", finish: "Home", toast: "Success!", eTicket: "One-Way", std: "Standard", green: "Green Car", pAdult: "Adult", pChild: "Child", errSame: "Stations must differ", errZero: "Select Passengers", dateErr: "Select Date", card:"Card Number", birthday:"Cardholder Birthday", cvv:"CVV", phCard: "Anything (ex: 123)", phBday: "ex: 0520", phCvv: "ex: 123" },
+            jp: { app: "JR 沖縄予約", from: "出発駅", to: "到着駅", date: "乗車日", pax: "人數", limit: "最大 5 名", adult: "大人", child: "子供", cls: "設備", search: "空席照會", trains: "列車選択", seat: "座席指定", sel: "選択數", pay: "決済確認", warn: "【娯楽・シミュレーション用】", norecord: "データは保存されません。適当に入力してください。", total: "合計金額", payBtn: "確定", finish: "トップへ", toast: "完了！", eTicket: "片道券", std: "普通車", green: "グリーン", pAdult: "大人", pChild: "子供", errSame: "駅重複エラー", errZero: "人数を入力", dateErr: "日付指定", card:"カード番号", birthday:"誕生日 (MMDD)", cvv:"CVV", phCard: "入力 (例: 123)", phBday: "例: 0520", phCvv: "例: 123" }
+        };
+
+        let state = { lang: 'zh', currentStep: 'step-lang', adult: 0, child: 0, from: 0, to: 25, cls: 1, selectedTrain: null, seats: [], price: 0, date: "", currentCar: 1 };
+
+        window.onload = function() {
+            setTimeout(() => {
+                const cover = document.getElementById('cover');
+                if(cover) cover.style.opacity = '0';
+                setTimeout(() => {
+                    if(cover) cover.remove();
+                    document.getElementById('main-header').classList.remove('hidden');
+                    switchStep('step-lang');
+                    const today = new Date().toISOString().split('T')[0];
+                    document.getElementById('travel-date').value = today;
+                    state.date = today;
+                }, 1000);
+            }, 2500);
+        };
+
+        function switchStep(id) {
+            state.currentStep = id;
+            document.querySelectorAll('.page-step').forEach(p => p.classList.remove('page-active'));
+            document.getElementById(id).classList.add('page-active');
+            window.scrollTo(0,0);
+            document.getElementById('main-header').style.display = (id === 'step-final') ? 'none' : 'flex';
+        }
+
+        function setLang(l) {
+            state.lang = l;
+            document.querySelectorAll('.lang-btn').forEach(b => b.classList.toggle('active', b.id === `btn-${l}`));
+            const t = i18n[l];
+            document.getElementById('app-title-nav').innerText = t.app;
+            document.getElementById('lbl-from').innerText = t.from;
+            document.getElementById('lbl-to').innerText = t.to;
+            document.getElementById('lbl-date').innerText = t.date;
+            document.getElementById('lbl-pax').innerText = t.pax;
+            document.getElementById('lbl-limit').innerText = t.limit;
+            document.getElementById('lbl-adult').innerText = t.adult;
+            document.getElementById('lbl-child').innerText = t.child;
+            document.getElementById('lbl-class').innerText = t.cls;
+            document.getElementById('opt-std').innerText = t.std;
+            document.getElementById('opt-grn').innerText = t.green;
+            document.getElementById('search-btn').innerText = t.search;
+            document.getElementById('lbl-trains-title').innerText = t.trains;
+            document.getElementById('lbl-seat-assign').innerText = t.seat;
+            document.getElementById('lbl-pax-sel').innerText = t.sel;
+            document.getElementById('lbl-pay-title').innerText = t.pay;
+            document.getElementById('lbl-fake-warning').innerText = t.warn;
+            document.getElementById('lbl-no-record').innerText = t.norecord;
+            document.getElementById('lbl-card-num').innerText = t.card;
+            document.getElementById('lbl-birthday').innerText = t.birthday;
+            document.getElementById('lbl-cvv').innerText = t.cvv;
+            document.getElementById('lbl-p-total').innerText = t.total;
+            document.getElementById('pay-btn').innerText = t.payBtn;
+            document.getElementById('btn-finish').innerText = t.finish;
+            document.getElementById('toast-text').innerText = t.toast;
+            
+            document.getElementById('p-card').placeholder = t.phCard;
+            document.getElementById('p-birthday').placeholder = t.phBday;
+            document.getElementById('p-cvv').placeholder = t.phCvv;
+
+            const f = document.getElementById('from'), o = document.getElementById('to');
+            const curF = f.value || 0, curO = o.value || 25;
+            f.innerHTML = ''; o.innerHTML = '';
+            stations.forEach((s, i) => { 
+                f.add(new Option(s[l], i)); 
+                o.add(new Option(s[l], i)); 
+            });
+            f.value = curF; o.value = curO;
+            if (state.currentStep === 'step-lang') switchStep('step-booking');
+            validateBooking();
+        }
+
+        function adjQty(type, val) {
+            const total = state.adult + state.child;
+            if (val > 0 && total >= 5) return;
+            state[type] = Math.max(0, state[type] + val);
+            document.getElementById(`qty-${type}`).innerText = state[type];
+            validateBooking();
+        }
+
+        function validateBooking() {
+            state.from = parseInt(document.getElementById('from').value);
+            state.to = parseInt(document.getElementById('to').value);
+            state.cls = parseFloat(document.getElementById('class').value);
+            state.date = document.getElementById('travel-date').value;
+            const total = state.adult + state.child;
+            const btn = document.getElementById('search-btn'), msg = document.getElementById('error-msg');
+            let err = "";
+            if (state.from === state.to) err = i18n[state.lang].errSame;
+            else if (total === 0) err = i18n[state.lang].errZero;
+            else if (!state.date) err = i18n[state.lang].dateErr;
+            btn.disabled = !!err; msg.innerText = err;
+        }
+
+        function searchTrains() {
+            const list = document.getElementById('train-list'); list.innerHTML = '';
+            const distance = Math.abs(state.to - state.from);
+            trains.forEach(tr => {
+                if (tr.stops.includes(state.from) && tr.stops.includes(state.to)) {
+                    const total = (3200 + distance * 480 + tr.fee) * state.cls * (state.adult + state.child * 0.5);
+                    const div = document.createElement('div');
+                    div.className = "p-7 bg-[#0d0d0d] border border-zinc-900 rounded-[28px] flex justify-between items-center active:scale-95 transition-all";
+                    div.onclick = () => { state.selectedTrain = tr; state.price = total; startSeats(); };
+                    div.innerHTML = `<div><p class="font-black text-lg" style="color:${tr.color}">${tr.name[state.lang]}</p><p class="text-[9px] text-zinc-700 font-bold uppercase tracking-widest mt-1">Limited Express</p></div><p class="font-black text-xl text-zinc-100">¥ ${Math.floor(total).toLocaleString()}</p>`;
+                    list.appendChild(div);
+                }
+            });
+            switchStep('step-trains');
+        }
+
+        function startSeats() {
+            state.currentCar = (state.cls === 1.6) ? 5 : 1; 
+            renderCarTabs();
+            renderSeatGrid();
+            switchStep('step-seats');
+        }
+
+        function renderCarTabs() {
+            const selector = document.getElementById('car-selector');
+            selector.innerHTML = '';
+            for(let i=1; i<=8; i++){
+                const btn = document.createElement('button');
+                const isGreen = (i === 5);
+                btn.className = `car-tab ${state.currentCar === i ? 'active' : ''} ${isGreen ? 'green-mark' : ''}`;
+                btn.innerText = `Car ${i}${isGreen ? ' (G)' : ''}`;
+                
+                if ((state.cls === 1.6 && i !== 5) || (state.cls === 1 && i === 5)) {
+                    btn.style.opacity = '0.3';
+                    btn.style.cursor = 'not-allowed';
+                } else {
+                    btn.onclick = () => {
+                        if (state.currentCar === i) return;
+                        state.currentCar = i;
+                        renderCarTabs();
+                        renderSeatGrid();
+                    };
+                }
+                selector.appendChild(btn);
+            }
+        }
+
+        function seededRandom(seed) {
+            const x = Math.sin(seed) * 10000;
+            return x - Math.floor(x);
+        }
+
+        function renderSeatGrid() {
+            const grid = document.getElementById('seat-grid'); grid.innerHTML = '';
+            const isGreen = (state.currentCar === 5);
+            const cols = isGreen ? ['A','B','aisle','C','D'] : ['A','B','C','aisle','D','E'];
+            grid.style.gridTemplateColumns = `repeat(${cols.length}, auto)`;
+            
+            const carSeed = state.currentCar * 1234.56;
+
+            for (let r = 1; r <= 8; r++) {
+                cols.forEach((c, idx) => {
+                    if (c === 'aisle') grid.appendChild(document.createElement('div')).className = "w-4";
+                    else {
+                        const id = `${state.currentCar}車 ${r}${c}`; 
+                        const div = document.createElement('div');
+                        div.className = "seat"; div.innerText = `${r}${c}`;
+                        
+                        const posSeed = carSeed + r * 10 + idx;
+                        if (seededRandom(posSeed) < 0.15) {
+                            div.classList.add('occupied');
+                        } else {
+                            div.onclick = () => {
+                                const i = state.seats.indexOf(id);
+                                if (i > -1) state.seats.splice(i,1);
+                                else if (state.seats.length < (state.adult + state.child)) state.seats.push(id);
+                                updateSeatsUI();
+                            };
+                        }
+                        grid.appendChild(div);
+                    }
+                });
+            }
+            updateSeatsUI();
+        }
+
+        function updateSeatsUI() {
+            document.querySelectorAll('.seat').forEach(s => {
+                const fullId = `${state.currentCar}車 ${s.innerText}`;
+                s.classList.toggle('selected', state.seats.includes(fullId));
+            });
+            document.getElementById('sel-now').innerText = `${state.seats.length} / ${state.adult + state.child}`;
+            document.getElementById('confirm-seat').disabled = state.seats.length < (state.adult + state.child);
+        }
+
+        function toCheckout() { 
+            document.getElementById('p-total').innerText = Math.floor(state.price).toLocaleString(); 
+            document.getElementById('p-card').value = "";
+            document.getElementById('p-birthday').value = "";
+            document.getElementById('p-cvv').value = "";
+            validatePay();
+            switchStep('step-pay'); 
+        }
+
+        function validatePay() { 
+            const card = document.getElementById('p-card').value.trim();
+            const bday = document.getElementById('p-birthday').value.trim();
+            const cvv = document.getElementById('p-cvv').value.trim();
+            document.getElementById('pay-btn').disabled = !(card && bday && cvv); 
+        }
+
+        function toTicket() {
+            const t = i18n[state.lang];
+            document.getElementById('t-date-label').innerText = state.date.replace(/-/g, '/');
+            document.getElementById('t-train-no').innerText = `${state.selectedTrain.name.en} ${Math.floor(Math.random()*500+100)}`;
+            document.getElementById('t-type-label').innerText = t.eTicket;
+            document.getElementById('t-from').innerText = stations[state.from][state.lang];
+            document.getElementById('t-from-en').innerText = stations[state.from].en;
+            document.getElementById('t-to').innerText = stations[state.to][state.lang];
+            document.getElementById('t-to-en').innerText = stations[state.to].en;
+            
+            const carNum = state.seats[0].split('車')[0];
+            const seatList = state.seats.map(s => s.split(' ')[1]).join(', ');
+            
+            document.getElementById('t-car').innerText = carNum;
+            document.getElementById('t-seat').innerText = seatList;
+            document.getElementById('t-class-label').innerHTML = (state.cls === 1.6 ? t.green : t.std) + `<br>${state.cls === 1.6 ? 'GREEN' : 'STD'}`;
+            document.getElementById('t-price-val').innerText = Math.floor(state.price).toLocaleString();
+            document.getElementById('t-pax-type').innerText = (state.adult > 0 && state.child > 0) ? (t.pAdult + '+' + t.pChild) : (state.adult > 0 ? t.pAdult : t.pChild);
+            
+            const toast = document.getElementById('toast'); 
+            toast.classList.add('show'); 
+            setTimeout(() => toast.classList.remove('show'), 3000);
+            switchStep('step-final');
+        }
+
+        function resetToHome() {
+            state.adult = 0; state.child = 0; state.seats = []; state.price = 0;
+            document.getElementById('qty-adult').innerText = "0";
+            document.getElementById('qty-child').innerText = "0";
+            document.getElementById('main-header').style.display = 'flex';
+            switchStep('step-booking');
+            validateBooking();
+        }
+    </script>
+</body>
+</html>
